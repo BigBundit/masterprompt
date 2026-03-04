@@ -1,0 +1,5 @@
+{
+  "name": "Master Prompt Generator",
+  "description": "A tool to generate prompts by filling in dynamic placeholders like [01], [02] in a master template.",
+  "requestFramePermissions": []
+}
