@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Copy, Check, Play, Bookmark, Trash2, LayoutTemplate, Plus, Download, Upload, Terminal, Search, FileText } from 'lucide-react';
+import { Copy, Check, Play, Bookmark, Trash2, LayoutTemplate, Plus, Download, Upload, Terminal, Search, FileText, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface SavedPrompt {
@@ -9,15 +9,10 @@ interface SavedPrompt {
   updatedAt: number;
 }
 
-interface Placeholder {
-  id: string;
-  name: string;
-  fullMatch: string;
-}
-
 export default function App() {
   const [activeTab, setActiveTab] = useState<'generator' | 'saved'>('generator');
   const [masterPrompt, setMasterPrompt] = useState<string>('');
+  const [articleContent, setArticleContent] = useState<string>('');
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [generatedPrompt, setGeneratedPrompt] = useState<string>('');
   const [isCopied, setIsCopied] = useState(false);
@@ -44,46 +39,37 @@ export default function App() {
     localStorage.setItem('ios_saved_prompts', JSON.stringify(savedPrompts));
   }, [savedPrompts]);
 
-  const placeholders = useMemo<Placeholder[]>(() => {
+  const placeholders = useMemo(() => {
     if (!masterPrompt) return [];
     const regex = /\[(.*?)\]/g;
-    const matches = [...masterPrompt.matchAll(regex)];
-    return matches.map((m, i) => ({
-      id: `placeholder-${i}`,
-      name: m[1],
-      fullMatch: m[0]
-    }));
+    const matches = [...masterPrompt.matchAll(regex)].map(m => m[1]);
+    return [...new Set(matches)];
   }, [masterPrompt]);
 
   useEffect(() => {
     setFormValues(prev => {
       const newValues: Record<string, string> = {};
       placeholders.forEach(p => {
-        newValues[p.id] = prev[p.id] || '';
+        newValues[p] = prev[p] || '';
       });
       return newValues;
     });
   }, [placeholders]);
 
-  const handleInputChange = (placeholderId: string, value: string) => {
-    setFormValues(prev => ({ ...prev, [placeholderId]: value }));
+  const handleInputChange = (placeholder: string, value: string) => {
+    setFormValues(prev => ({ ...prev, [placeholder]: value }));
   };
 
   const handleGenerate = () => {
-    let result = '';
-    let lastIndex = 0;
-    const regex = /\[(.*?)\]/g;
-    let match;
-    let i = 0;
+    let result = masterPrompt;
+    placeholders.forEach(p => {
+      const regex = new RegExp(`\\[${escapeRegExp(p)}\\]`, 'g');
+      result = result.replace(regex, formValues[p] || `[${p}]`);
+    });
     
-    while ((match = regex.exec(masterPrompt)) !== null) {
-      result += masterPrompt.substring(lastIndex, match.index);
-      const val = formValues[`placeholder-${i}`];
-      result += val !== undefined && val !== '' ? val : match[0];
-      lastIndex = regex.lastIndex;
-      i++;
+    if (articleContent.trim()) {
+      result += `\n\nนี่คือบทความ เนื้อหาทั้งหมดคือเนื้อหาต้นฉบับ ห้ามแก้ไขบทความเด็ดขาด ให้เพิ่มแค่ AIO ของบทความนี้เท่านั้น\n\n${articleContent}`;
     }
-    result += masterPrompt.substring(lastIndex);
     
     setGeneratedPrompt(result);
     setIsCopied(false);
@@ -96,6 +82,18 @@ export default function App() {
       await navigator.clipboard.writeText(generatedPrompt);
       setIsCopied(true);
       setTimeout(() => setIsCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy text: ', err);
+    }
+  };
+
+  const handleOpenGemini = async () => {
+    if (!generatedPrompt) return;
+    try {
+      await navigator.clipboard.writeText(generatedPrompt);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+      window.open('https://gemini.google.com/app', '_blank');
     } catch (err) {
       console.error('Failed to copy text: ', err);
     }
@@ -133,6 +131,7 @@ export default function App() {
 
   const handleNew = () => {
     setMasterPrompt('');
+    setArticleContent('');
     setGeneratedPrompt('');
     setFormValues({});
     setActiveTab('generator');
@@ -263,27 +262,48 @@ export default function App() {
             <div className="flex-1 overflow-y-auto hide-scrollbar p-6 md:p-8">
               <div className="max-w-4xl mx-auto h-full flex flex-col lg:flex-row gap-8">
                 
-                {/* Column 1: Master Template */}
-                <div className="flex-1 flex flex-col space-y-3 min-h-[300px] lg:min-h-0">
-                  <div className="flex justify-between items-center">
-                    <h2 className="text-sm font-semibold text-gray-700">Master Template</h2>
-                    <button 
-                      onClick={() => setIsSaveModalOpen(true)}
-                      disabled={!masterPrompt.trim()}
-                      className="mac-btn-secondary px-3 py-1 text-xs disabled:opacity-50"
-                    >
-                      Save
-                    </button>
+                {/* Column 1: Master Template & Content */}
+                <div className="flex-1 flex flex-col space-y-6 min-h-[400px] lg:min-h-0">
+                  
+                  {/* Master Template */}
+                  <div className="flex-1 flex flex-col space-y-3">
+                    <div className="flex justify-between items-center">
+                      <h2 className="text-sm font-semibold text-gray-700">Master Template</h2>
+                      <button 
+                        onClick={() => setIsSaveModalOpen(true)}
+                        disabled={!masterPrompt.trim()}
+                        className="mac-btn-secondary px-3 py-1 text-xs disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                    </div>
+                    <div className="flex-1 flex flex-col">
+                      <textarea
+                        className="mac-input flex-1 w-full p-4 resize-none text-sm leading-relaxed text-gray-800"
+                        placeholder="Enter your prompt template here...&#10;&#10;Use [brackets] to create variables.&#10;Example: Write a [Topic] for [Target Audience]."
+                        value={masterPrompt}
+                        onChange={(e) => setMasterPrompt(e.target.value)}
+                        spellCheck={false}
+                      />
+                    </div>
                   </div>
-                  <div className="flex-1 flex flex-col">
-                    <textarea
-                      className="mac-input flex-1 w-full p-4 resize-none text-sm leading-relaxed text-gray-800"
-                      placeholder="Enter your prompt template here...&#10;&#10;Use [brackets] to create variables.&#10;Example: Write a [Topic] for [Target Audience]."
-                      value={masterPrompt}
-                      onChange={(e) => setMasterPrompt(e.target.value)}
-                      spellCheck={false}
-                    />
+
+                  {/* Content Input */}
+                  <div className="flex-1 flex flex-col space-y-3">
+                    <div className="flex justify-between items-center">
+                      <h2 className="text-sm font-semibold text-gray-700">Content</h2>
+                    </div>
+                    <div className="flex-1 flex flex-col">
+                      <textarea
+                        className="mac-input flex-1 w-full p-4 resize-none text-sm leading-relaxed text-gray-800"
+                        placeholder="Paste your article or content here..."
+                        value={articleContent}
+                        onChange={(e) => setArticleContent(e.target.value)}
+                        spellCheck={false}
+                      />
+                    </div>
                   </div>
+
                 </div>
 
                 {/* Column 2: Variables & Output */}
@@ -300,21 +320,24 @@ export default function App() {
                       >
                         <h2 className="text-sm font-semibold text-gray-700">Variables</h2>
                         <div className="bg-white border border-black/10 rounded-lg overflow-hidden shadow-sm">
-                          {placeholders.map((p, index) => (
-                            <div key={p.id} className={`flex items-center p-3 ${index !== placeholders.length - 1 ? 'border-b border-black/5' : ''}`}>
-                              <label className="w-2/5 text-sm font-medium text-gray-700 capitalize pr-3 leading-tight break-words">
-                                {p.name || '[ ]'}
-                              </label>
-                              <input
-                                type="text"
-                                className="mac-input w-3/5 text-sm px-3 py-1.5"
-                                placeholder={p.name ? `Value for ${p.name}` : "Value"}
-                                value={formValues[p.id] || ''}
-                                onChange={(e) => handleInputChange(p.id, e.target.value)}
-                                spellCheck={false}
-                              />
-                            </div>
-                          ))}
+                          {placeholders.map((p, index) => {
+                            const displayName = p.trim() ? p : '[ ]';
+                            return (
+                              <div key={p} className={`flex items-center p-3 ${index !== placeholders.length - 1 ? 'border-b border-black/5' : ''}`}>
+                                <label className="w-2/5 text-sm font-medium text-gray-700 capitalize pr-3 leading-tight break-words">
+                                  {displayName}
+                                </label>
+                                <input
+                                  type="text"
+                                  className="mac-input w-3/5 text-sm px-3 py-1.5"
+                                  placeholder={p.trim() ? `Value for ${p}` : "Value"}
+                                  value={formValues[p] || ''}
+                                  onChange={(e) => handleInputChange(p, e.target.value)}
+                                  spellCheck={false}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       </motion.div>
                     )}
@@ -323,7 +346,7 @@ export default function App() {
                   {/* Generate Button */}
                   <button
                     onClick={handleGenerate}
-                    disabled={placeholders.length === 0}
+                    disabled={!masterPrompt.trim() && !articleContent.trim()}
                     className="mac-btn-primary w-full py-2.5 text-sm flex items-center justify-center flex-shrink-0 disabled:opacity-50"
                   >
                     <Play className="w-4 h-4 mr-2 fill-current" strokeWidth={1.5} />
@@ -393,13 +416,19 @@ export default function App() {
                 </button>
                 <button
                   onClick={handleCopy}
-                  className="mac-btn-primary px-4 py-1.5 text-sm flex items-center"
+                  className="mac-btn-secondary px-4 py-1.5 text-sm flex items-center"
                 >
                   {isCopied ? (
                     <><Check className="w-4 h-4 mr-1.5" strokeWidth={2} /> Copied</>
                   ) : (
                     <><Copy className="w-4 h-4 mr-1.5" strokeWidth={1.5} /> Copy</>
                   )}
+                </button>
+                <button
+                  onClick={handleOpenGemini}
+                  className="px-4 py-1.5 text-sm flex items-center rounded-md font-medium text-white shadow-sm transition-all active:scale-95 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600"
+                >
+                  <Sparkles className="w-4 h-4 mr-1.5" strokeWidth={1.5} /> Open in Gemini
                 </button>
               </div>
             </motion.div>
